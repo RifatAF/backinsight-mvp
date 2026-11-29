@@ -143,6 +143,15 @@ class AgentTest {
     }
 
     @Test
+    fun permanentRuleIsNotRemovedWithoutAsking() {
+        val add = mapOf("type" to "add_rule", "client" to "Стас", "day" to 1, "time" to "17:00")
+        val rm = mapOf("type" to "remove_rule", "client" to "Стас", "day" to 3)
+        assertEquals(listOf(add), guardRemovals("Стас на постоянку понедельник 17.00", listOf(add, rm)))
+        assertEquals(listOf(add, rm), guardRemovals("Стас теперь по понедельникам вместо среды", listOf(add, rm)))
+        assertEquals(listOf(rm), guardRemovals("убери Стаса по средам", listOf(rm)))
+    }
+
+    @Test
     fun personalEventsWithoutConfirm() {
         val ev = mapOf("type" to "add_event", "date" to "2026-11-09", "time" to "11:00", "title" to "встреча с Папой Римским")
         assertTrue(autoApply(listOf(ev)))
