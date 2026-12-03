@@ -60,6 +60,7 @@ fun StatsScreen(data: AppData, nav: Nav) {
         TopAppBar(
             title = { Text("Статистика") },
             navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+            actions = { androidx.compose.material3.TextButton(onClick = { nav.go(Screen.Money) }) { Text("Деньги и график") } },
         )
     }) { pad ->
         LazyColumn(

@@ -77,6 +77,7 @@ fun HomeScreen(data: AppData, nav: Nav) {
                 title = { Text("Тренировки") },
                 actions = {
                     IconButton(onClick = { nav.go(Screen.Schedule) }) { Icon(Icons.Default.DateRange, "Расписание") }
+                    IconButton(onClick = { nav.go(Screen.Money) }) { Text("$", style = MaterialTheme.typography.titleLarge) }
                     IconButton(onClick = { nav.go(Screen.Stats) }) { Icon(Icons.AutoMirrored.Filled.List, "Статистика") }
                     IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Настройки") }
                 },

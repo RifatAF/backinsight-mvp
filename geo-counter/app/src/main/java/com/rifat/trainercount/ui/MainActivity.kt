@@ -31,6 +31,7 @@ sealed interface Screen {
     data object Schedule : Screen
     data object FindWindow : Screen
     data object Chat : Screen
+    data object Money : Screen
 }
 
 class Nav(private val stack: SnapshotStateList<Screen>) {
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Schedule -> ScheduleScreen(data, nav)
                     Screen.FindWindow -> FindWindowScreen(data, nav)
                     Screen.Chat -> ChatScreen(data, nav)
+                    Screen.Money -> MoneyScreen(data, nav)
                 }
             }
         }

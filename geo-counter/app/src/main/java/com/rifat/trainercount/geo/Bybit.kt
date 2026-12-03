@@ -79,11 +79,17 @@ object Bybit {
         return mac.doFinal(s.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    private fun http(url: String, headers: Map<String, String> = emptyMap()): JSONObject {
+    private fun http(url: String, headers: Map<String, String> = emptyMap(), body: String? = null): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 20_000
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        if (body != null) {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
         c.disconnect()
@@ -93,7 +99,23 @@ object Bybit {
     /** Часы телефона могут спешить: подпись действительна только в окне времени сервера. */
     private fun serverTime(): Long = runCatching { http("$HOST/v5/market/time").getLong("time") }.getOrDefault(System.currentTimeMillis())
 
-    private fun get(key: String, secret: String, path: String, query: String): JSONObject {
+    /** POST: подпись по телу запроса. */
+    internal fun post(key: String, secret: String, path: String, body: JSONObject): JSONObject {
+        val ts = serverTime().toString()
+        val b = body.toString()
+        val o = http(
+            "$HOST$path",
+            mapOf(
+                "X-BAPI-API-KEY" to key, "X-BAPI-TIMESTAMP" to ts, "X-BAPI-RECV-WINDOW" to RECV,
+                "X-BAPI-SIGN" to hmac(secret, ts + key + RECV + b),
+            ),
+            b,
+        )
+        if (o.optInt("retCode", -1) != 0) error(o.optString("retMsg", "ошибка Bybit") + " (код ${o.optInt("retCode")})")
+        return o.optJSONObject("result") ?: JSONObject()
+    }
+
+    internal fun get(key: String, secret: String, path: String, query: String): JSONObject {
         val ts = serverTime().toString()
         val o = http(
             "$HOST$path?$query",
@@ -204,6 +226,8 @@ object Bybit {
                 "Занятие ${late.joinToString(", ") { com.rifat.trainercount.logic.fDate(it.start) }} не оплачено: перевода в Bybit не было.",
             )
         }
+        // Расходы с карты и выводы: не чаще раза в 6 часов, ошибки не мешают оплатам.
+        runCatching { Spending.syncIfDue(ctx) }
         val paid = events.count { it is PayEvent.Paid }
         val status = "${com.rifat.trainercount.logic.fTime(System.currentTimeMillis())}: " +
             if (paid > 0) "записано оплат: $paid" else "новых оплат нет"
