@@ -37,7 +37,7 @@ class CancelsTest {
             visits = (0 until 4).map { v("$it", "a", mon.minusWeeks(it + 1L)) },
         )
         // После последнего визита Анна больше не приходила: это уход, а не отмена.
-        val days = dayOutcomes(d, mon, mon, mapOf(mon.toEpochDay() to setOf("a")), zone)
+        val days = dayOutcomes(d, mon, mon.plusDays(60), mapOf(mon.toEpochDay() to setOf("a")), zone)
         assertTrue(days.isEmpty())
         val st = stops(d, LocalDate.of(2026, 12, 3), zone)
         assertEquals(listOf("a"), st.map { it.client.id })
