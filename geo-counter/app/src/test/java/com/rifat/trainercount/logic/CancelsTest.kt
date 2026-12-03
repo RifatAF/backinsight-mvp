@@ -53,7 +53,7 @@ class CancelsTest {
         assertEquals(setOf(LocalDate.of(2026, 9, 1)), cancelHeavy(s))
         val c = Client("a", "А")
         val w = stopWaves(listOf(
-            Stop(c, LocalDate.of(2026, 3, 1), 5), Stop(c, LocalDate.of(2026, 3, 20), 5), Stop(c, LocalDate.of(2026, 7, 1), 5),
+            Quit(c, LocalDate.of(2026, 3, 1), 5), Quit(c, LocalDate.of(2026, 3, 20), 5), Quit(c, LocalDate.of(2026, 7, 1), 5),
         ))
         assertEquals(1, w.size)
         assertEquals(2, w[0].size)

@@ -353,7 +353,7 @@ fun MoneyScreen(data: AppData, nav: Nav) {
 
 private fun cancelsTab(
     scope: androidx.compose.foundation.lazy.LazyListScope, data: AppData, days: List<DayOutcome>, cancels: List<PeriodCancels>,
-    heavy: Set<LocalDate>, stopList: List<com.rifat.trainercount.logic.Stop>, pc: PeriodCancels?, from: LocalDate, to: LocalDate, step: Period,
+    heavy: Set<LocalDate>, stopList: List<com.rifat.trainercount.logic.Quit>, pc: PeriodCancels?, from: LocalDate, to: LocalDate, step: Period,
 ) = with(scope) {
     val name = { id: String -> data.client(id)?.name ?: "?" }
     val total = cancels.filter { it.planned > 0 }

@@ -63,17 +63,17 @@ data class PeriodCancels(val from: LocalDate, val planned: Int, val lost: Int, v
 }
 
 /** Ушедший клиент: ходил (3+ занятия) и не был 21 день и больше. Дата ухода: последний визит. */
-data class Stop(val client: Client, val lastVisit: LocalDate, val sessions: Int)
+data class Quit(val client: Client, val lastVisit: LocalDate, val sessions: Int)
 
-fun stops(d: AppData, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<Stop> =
+fun stops(d: AppData, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<Quit> =
     d.visits.filter { it.kind != VisitKind.BURNED }.groupBy { it.clientId }.mapNotNull { (id, l) ->
         val c = d.client(id) ?: return@mapNotNull null
         val lastDay = l.maxOf { dayOf(it.start, zone) }
         val n = l.sumOf { it.count }
-        if (n >= 3 && lastDay <= today.minusDays(21)) Stop(c, lastDay, n) else null
+        if (n >= 3 && lastDay <= today.minusDays(21)) Quit(c, lastDay, n) else null
     }.sortedByDescending { it.lastVisit }
 
-fun cancelSeries(days: List<DayOutcome>, stops: List<Stop>, periods: List<LocalDate>, step: Period): List<PeriodCancels> {
+fun cancelSeries(days: List<DayOutcome>, stops: List<Quit>, periods: List<LocalDate>, step: Period): List<PeriodCancels> {
     val byP = days.groupBy { periodStart(it.date, step) }
     val st = stops.groupingBy { periodStart(it.lastVisit, step) }.eachCount()
     return periods.map { p ->
@@ -90,9 +90,9 @@ fun cancelHeavy(series: List<PeriodCancels>): Set<LocalDate> {
 }
 
 /** Волна уходов: двое и больше прекратили за 30 дней. Возвращает группы уходов. */
-fun stopWaves(stops: List<Stop>): List<List<Stop>> {
+fun stopWaves(stops: List<Quit>): List<List<Quit>> {
     val s = stops.sortedBy { it.lastVisit }
-    val out = mutableListOf<List<Stop>>()
+    val out = mutableListOf<List<Quit>>()
     var i = 0
     while (i < s.size) {
         var j = i
