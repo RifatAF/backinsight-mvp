@@ -54,6 +54,24 @@ object Spending {
         _list.value = l
     }
 
+    /** Расход вручную (наличные, перевод с другой карты). */
+    fun addManual(ctx: Context, amount: Double, category: String, note: String, time: Long) {
+        load(ctx)
+        save(ctx, _list.value + Spend("man:" + com.rifat.trainercount.logic.newId(), time, amount, "USD", note.ifBlank { category }, SpendKind.MANUAL, category))
+    }
+
+    fun remove(ctx: Context, id: String) {
+        load(ctx)
+        save(ctx, _list.value.filterNot { it.id == id })
+    }
+
+    /** Поменять категорию траты (и всех трат у того же продавца). */
+    fun recategorize(ctx: Context, s: Spend, category: String) {
+        load(ctx)
+        save(ctx, _list.value.map { if (it.id == s.id || (s.kind != SpendKind.MANUAL && it.merchant == s.merchant)) it.copy(category = category) else it })
+        prefs(ctx).edit().putString("cat:" + s.merchant, category).apply()
+    }
+
     fun syncIfDue(ctx: Context) {
         load(ctx)
         if (System.currentTimeMillis() - prefs(ctx).getLong("at", 0) > 6 * 3600_000L) sync(ctx)
@@ -73,7 +91,8 @@ object Spending {
         runCatching { got += card(key, secret, from, now) }.onFailure { problems += "карта: ${it.message}" }
         runCatching { got += withdrawals(key, secret, from, now) }.onFailure { problems += "выводы: ${it.message}" }
         val byId = _list.value.associateBy { it.id }.toMutableMap()
-        got.forEach { byId[it.id] = it }
+        val p = prefs(ctx)
+        got.forEach { g -> byId[g.id] = p.getString("cat:" + g.merchant, null)?.let { g.copy(category = it) } ?: g }
         save(ctx, byId.values.toList())
         // Хотя бы одно получилось: следующий раз с этого места.
         if (problems.size < 2) prefs(ctx).edit().putLong("at", now).apply()

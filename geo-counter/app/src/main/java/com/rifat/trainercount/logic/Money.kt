@@ -22,7 +22,9 @@ data class Spend(
     val category: String,
 )
 
-enum class SpendKind { CARD, CASH, WITHDRAW }
+enum class SpendKind { CARD, CASH, WITHDRAW, MANUAL }
+
+val SPEND_CATEGORIES = listOf("Продукты", "Кафе и рестораны", "Транспорт", "Бензин", "Жильё", "Здоровье", "Связь и подписки", "Одежда и магазины", "Техника", "Спорт", "Наличные", "Путешествия", "Семья", "Работа", "Другое")
 
 /** Цена занятия на момент визита: цена в карточке, иначе по пакету, действовавшему тогда. */
 fun priceAt(d: AppData, c: Client, t: Long): Int {

@@ -88,6 +88,7 @@ object Planner {
         Store.init(ctx)
         val now = System.currentTimeMillis()
         Store.update { learnRules(it, now) }
+        runCatching { DayLog.record(ctx) }
         reschedule(ctx)
     }
 
