@@ -5,9 +5,9 @@
     BP_KEY=<ключ: кабинет → Администрирование → Менеджер на компьютере → Новый ключ>
 
 Примеры:
-    python bp_client.py summary          # всё сразу: счётчики, участники, статистика, отзывы, кабинет
+    python bp_client.py summary          # счётчики, участники, кабинет (быстро)
     python bp_client.py users            # участники и тарифы
-    python bp_client.py stats 30         # события за 30 дней (воронка)
+    python bp_client.py stats 14         # события за 14 дней (воронка), не больше 30
     python bp_client.py feedback         # отзывы, NPS
     python bp_client.py cabinet          # клиенты и оценки кабинета (без фото)
 """
