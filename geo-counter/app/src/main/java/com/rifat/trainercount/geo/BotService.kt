@@ -139,6 +139,7 @@ class BotService : Service() {
         var offset = prefs.getLong("offset", 0)
         var fails = 0
         while (running) {
+            runCatching { Hub.pollFromBot(this) }
             val s = Store.data.value.settings
             if (!s.tgBotOn || s.tgToken.isBlank()) break
             try {

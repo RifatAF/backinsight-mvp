@@ -305,6 +305,8 @@ fun SettingsScreen(data: AppData, nav: Nav) {
             Card { Column(Modifier.padding(12.dp)) { TelegramBlock(data) } }
             SectionTitle("Bybit: автоподтверждение оплат")
             Card { Column(Modifier.padding(12.dp)) { BybitBlock() } }
+            SectionTitle("Менеджер на компьютере")
+            Card { Column(Modifier.padding(12.dp)) { HubBlock() } }
             SectionTitle("Общие места")
             Card { Column(Modifier.padding(12.dp)) { PlacesBlock(data, nav) } }
             SectionTitle("Данные")
@@ -657,6 +659,60 @@ fun TelegramBlock(data: AppData) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+fun HubBlock() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var site by remember { mutableStateOf(com.rifat.trainercount.geo.Hub.site(ctx)) }
+    var on by remember { mutableStateOf(com.rifat.trainercount.geo.Hub.on(ctx)) }
+    var key by remember { mutableStateOf(com.rifat.trainercount.geo.Hub.key(ctx)) }
+    var status by remember { mutableStateOf(com.rifat.trainercount.geo.Hub.status(ctx)) }
+    var busy by remember { mutableStateOf(false) }
+    fun copy(label: String, text: String) {
+        ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        android.widget.Toast.makeText(ctx, "Скопировано", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    Column {
+        Text(
+            "Приложение отправляет данные (расписание, визиты, деньги, отмены, расходы) на ваш сайт на Vercel, " +
+                "а менеджер в VS Code читает их оттуда и может давать команды обычными словами. " +
+                "Обмен раз в 15 минут, при открытии приложения и раз в минуту, пока работает Telegram-бот.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedTextField(
+            value = site, onValueChange = { site = it.trim() }, label = { Text("Адрес сайта, например мойсайт.vercel.app") },
+            singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        Text("Ключ для менеджера: ${key.take(6)}…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(enabled = !busy && site.isNotBlank(), onClick = {
+                busy = true
+                com.rifat.trainercount.geo.Hub.save(ctx, site); on = true
+                scope.launch {
+                    status = withContext(Dispatchers.IO) { com.rifat.trainercount.geo.Hub.sync(ctx) }
+                    busy = false
+                }
+            }) { Text(if (busy) "Отправляю…" else if (on) "Отправить сейчас" else "Подключить") }
+            OutlinedButton(onClick = { copy("Ключ", key) }) { Text("Копировать ключ") }
+        }
+        if (on) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(onClick = {
+                copy("Менеджер", "TRAINER_URL=${com.rifat.trainercount.geo.Hub.endpoint(site)}\nTRAINER_KEY=$key")
+            }) { Text("Копировать для .env") }
+            androidx.compose.material3.TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    withContext(Dispatchers.IO) { com.rifat.trainercount.geo.Hub.newKey(ctx) }
+                    key = com.rifat.trainercount.geo.Hub.key(ctx)
+                    status = withContext(Dispatchers.IO) { com.rifat.trainercount.geo.Hub.sync(ctx) }
+                    busy = false
+                }
+            }) { Text("Новый ключ") }
+        }
+        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

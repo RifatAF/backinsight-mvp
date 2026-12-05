@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
         Planner.refresh(this)
         com.rifat.trainercount.geo.BotService.sync(this)
         com.rifat.trainercount.geo.Bybit.checkSoon(this)
+        com.rifat.trainercount.geo.Hub.syncSoon(this)
         com.rifat.trainercount.geo.Notifier.askEvents(this)
     }
 }
