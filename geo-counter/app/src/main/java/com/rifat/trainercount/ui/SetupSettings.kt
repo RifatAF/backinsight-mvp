@@ -677,13 +677,13 @@ fun HubBlock() {
     }
     Column {
         Text(
-            "Приложение отправляет данные (расписание, визиты, деньги, отмены, расходы) на ваш сайт на Vercel, " +
+            "Приложение отправляет данные (расписание, визиты, деньги, отмены, расходы) на ваш сайт (bodypassport.app), " +
                 "а менеджер в VS Code читает их оттуда и может давать команды обычными словами. " +
                 "Обмен раз в 15 минут, при открытии приложения и раз в минуту, пока работает Telegram-бот.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
-            value = site, onValueChange = { site = it.trim() }, label = { Text("Адрес сайта, например мойсайт.vercel.app") },
+            value = site, onValueChange = { site = it.trim() }, label = { Text("Адрес сайта, например bodypassport.app") },
             singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         Text("Ключ для менеджера: ${key.take(6)}…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
