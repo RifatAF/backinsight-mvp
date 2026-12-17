@@ -11,7 +11,7 @@ import java.time.temporal.ChronoUnit
  * плюс списанные поздние отмены. Занятие из расписания без визита денег не приносит.
  */
 
-/** Расход с карты Bybit или вывод. amount в $ (USD, USDT, USDC); refund отрицательный. */
+/** Расход с карты Bybit или вывод. amount в $ (USD, USDT, USDC); refund отрицательный. Выводы в категории TRANSFER_CAT в расходы не входят. */
 data class Spend(
     val id: String,
     val time: Long,
@@ -68,6 +68,49 @@ fun incomeSeries(d: AppData, step: Period, today: LocalDate, zone: ZoneId = Zone
         k = nextPeriod(k, step)
     }
     return out
+}
+
+/** Категория выводов и переводов с Bybit. Пока вывод в ней, это перемещение своих денег, а не трата. */
+const val TRANSFER_CAT = "Выводы и переводы"
+
+/** Вывод или перевод с Bybit, который не отнесли к расходу (категорию можно поменять, тогда он станет расходом). */
+val Spend.isTransfer: Boolean get() = kind == SpendKind.WITHDRAW && category == TRANSFER_CAT
+
+/** Настоящие траты: всё, кроме выводов и переводов своих денег. */
+fun realSpends(spends: List<Spend>): List<Spend> = spends.filterNot { it.isTransfer }
+
+val STABLE_COINS = setOf("USD", "USDT", "USDC")
+
+/**
+ * Сколько ушло со счёта за операцию по карте, в $. f: значение поля ответа Bybit.
+ * paidAmount: реально списанная крипта, уже с комиссией и налогами (по документации Bybit итог = сумма + комиссии).
+ * Комиссии отдельно не прибавляем: они уже внутри и приходят в валюте карты (песо), а не в долларах.
+ */
+fun cardAmount(f: (String) -> String): Pair<Double, String>? {
+    for ((amt, cur) in listOf("paidAmount" to "paidCurrency", "basicAmount" to "basicCurrency", "billAmount" to "basicCurrency")) {
+        val c = f(cur).trim().uppercase()
+        val v = f(amt).toDoubleOrNull() ?: continue
+        if (v != 0.0 && c in STABLE_COINS) return kotlin.math.abs(v) to c
+    }
+    return null
+}
+
+/** Оплаты, полученные за период: пакеты и разовые оплаты по дате оплаты. */
+fun paymentsBetween(d: AppData, from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Int =
+    d.packs.filter { Instant.ofEpochMilli(it.paidAt).atZone(zone).toLocalDate().let { x -> x >= from && x < to } }.sumOf { it.amount }
+
+/** Доход за период по клиентам: занятия, цена и сумма. price 0: цена не указана, занятия идут бесплатно. */
+data class ClientIncome(val client: Client, val sessions: Int, val price: Int, val money: Int)
+
+fun incomeByClient(d: AppData, from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<ClientIncome> {
+    val byId = d.clients.associateBy { it.id }
+    return d.visits.filter { byId[it.clientId] != null && Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate().let { x -> x >= from && x < to } }
+        .groupBy { it.clientId }
+        .map { (id, vs) ->
+            val c = byId.getValue(id)
+            ClientIncome(c, vs.sumOf { it.count }, priceAt(d, c, vs.maxOf { it.start }), vs.sumOf { it.count * priceAt(d, c, it.start) })
+        }
+        .sortedWith(compareByDescending<ClientIncome> { it.money }.thenByDescending { it.sessions })
 }
 
 /** Расходы по тем же периодам (вычитая возвраты). */

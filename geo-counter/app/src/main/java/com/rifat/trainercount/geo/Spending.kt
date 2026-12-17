@@ -2,7 +2,10 @@ package com.rifat.trainercount.geo
 
 import android.content.Context
 import com.rifat.trainercount.logic.Spend
+import com.rifat.trainercount.logic.STABLE_COINS
 import com.rifat.trainercount.logic.SpendKind
+import com.rifat.trainercount.logic.TRANSFER_CAT
+import com.rifat.trainercount.logic.cardAmount
 import com.rifat.trainercount.logic.categoryOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +20,12 @@ import java.io.File
 object Spending {
     private const val DAY = 24 * 3600_000L
     private const val HISTORY_DAYS = 365L
-    private val STABLE = setOf("USD", "USDT", "USDC")
+    private val STABLE = STABLE_COINS
+    /**
+     * Версия подсчёта. 2: карта считается по реально списанной крипте без двойной комиссии в песо,
+     * загружаются все страницы операций. При смене версии траты Bybit загружаются заново за год.
+     */
+    private const val VERSION = 2
 
     private val _list = MutableStateFlow<List<Spend>>(emptyList())
     val list: StateFlow<List<Spend>> = _list
@@ -33,14 +41,30 @@ object Spending {
         if (loaded) return
         loaded = true
         _status.value = prefs(ctx).getString("status", "").orEmpty()
-        val arr = runCatching { JSONArray(file(ctx).readText()) }.getOrNull() ?: return
-        _list.value = (0 until arr.length()).mapNotNull { i ->
+        val arr = runCatching { JSONArray(file(ctx).readText()) }.getOrNull()
+        _list.value = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             Spend(
                 o.optString("id"), o.optLong("t"), o.optDouble("a"), o.optString("c"), o.optString("m"),
                 runCatching { SpendKind.valueOf(o.optString("k")) }.getOrDefault(SpendKind.CARD), o.optString("cat"),
             )
         }
+        // Старый подсчёт завышал карту и терял операции: забываем траты Bybit, ручные оставляем, загрузим заново.
+        if (prefs(ctx).getInt("ver", 0) < VERSION) forgetBybit(ctx)
+    }
+
+    @Synchronized
+    private fun forgetBybit(ctx: Context) {
+        save(ctx, _list.value.filter { it.kind == SpendKind.MANUAL })
+        prefs(ctx).edit().putLong("at", 0).putInt("ver", VERSION).apply()
+        setStatus(ctx, "")
+    }
+
+    /** Пересчитать всё: заново загрузить траты и выводы Bybit за год. Ручные расходы и выбранные категории сохраняются. */
+    fun reload(ctx: Context): String {
+        load(ctx)
+        forgetBybit(ctx)
+        return sync(ctx)
     }
 
     @Synchronized
@@ -119,22 +143,14 @@ object Spending {
         return out
     }
 
-    private fun money(o: JSONObject): Pair<Double, String>? {
-        for ((amt, cur) in listOf("basicAmount" to "basicCurrency", "paidAmount" to "paidCurrency", "billAmount" to "basicCurrency")) {
-            val c = o.optString(cur).uppercase()
-            val v = o.optString(amt).toDoubleOrNull()
-            if (v != null && c in STABLE) return kotlin.math.abs(v) to c
-        }
-        return null
-    }
-
     /** Операции по карте: списания, снятие наличных, комиссии минус возвраты. */
     private fun card(key: String, secret: String, from: Long, to: Long): List<Spend> {
         val financial = cardQuery(key, secret, from, to, "SIDE_QUERY_FINANCIAL_ALL")
         val rows = financial.ifEmpty { cardQuery(key, secret, from, to, "SIDE_QUERY_AUTH_ALL") }
         val out = mutableListOf<Spend>()
         for (o in rows) {
-            if (o.optString("tradeStatus") == "2" || o.optString("status") == "2") continue
+            // 2: отклонено, 3: отменено (reversal): денег не списали.
+            if (o.optString("tradeStatus") in setOf("2", "3") || o.optString("status") == "2") continue
             val side = o.optString("side").toIntOrNull() ?: continue
             val sign = when (side) {
                 3, 7, 12, 13 -> 1.0
@@ -143,13 +159,13 @@ object Spending {
                 2 -> if (financial.isEmpty()) -1.0 else continue
                 else -> continue
             }
-            val (amt, cur) = money(o) ?: continue
-            val fees = listOf("foreignTransactionFee", "withdrawalFee").sumOf { o.optString(it).toDoubleOrNull() ?: 0.0 }
+            // Комиссии уже внутри списанной суммы и бывают в песо: отдельно не прибавляем.
+            val (amt, cur) = cardAmount { o.optString(it) } ?: continue
             val cash = side == 13 || o.optString("mccCode") in setOf("6010", "6011")
             out += Spend(
                 id = "card:" + o.optString("txnId").ifBlank { o.optString("orderNo") } + ":" + side,
                 time = o.optLong("txnCreate"),
-                amount = sign * (amt + if (sign > 0) fees else 0.0),
+                amount = sign * amt,
                 currency = cur,
                 merchant = o.optString("merchName").trim().ifBlank { if (cash) "Банкомат" else "Карта" },
                 kind = if (cash) SpendKind.CASH else SpendKind.CARD,
@@ -163,21 +179,29 @@ object Spending {
         val out = mutableListOf<JSONObject>()
         for ((a, b) in windows(from, to)) {
             var page = 1
-            while (page <= 20) {
+            var got = 0
+            while (page <= 50) {
+                // Числа строкой: иначе Bybit отдаёт по 10 операций, и раньше всё после первых 10 за окно терялось.
                 val r = Bybit.post(
                     key, secret, "/v5/card/transaction/query-asset-records",
-                    JSONObject().put("type", type).put("createBeginTime", a).put("createEndTime", b).put("limit", 200).put("page", page),
+                    JSONObject().put("type", type).put("createBeginTime", a).put("createEndTime", b).put("limit", "100").put("page", page.toString()),
                 )
                 val data = r.optJSONArray("data") ?: JSONArray()
                 for (i in 0 until data.length()) data.optJSONObject(i)?.let { out += it }
-                if (data.length() < 200) break
+                got += data.length()
+                val total = r.optString("totalCount").toIntOrNull() ?: 0
+                if (data.length() == 0 || got >= total) break
                 page++
+                Thread.sleep(300)
             }
         }
         return out
     }
 
-    /** Выводы с Bybit (по сети и на другой UID). Учитываются только в $-монетах. */
+    /**
+     * Выводы с Bybit (по сети и на другой UID), только в $-монетах. В расходы не входят: обычно это перевод своих денег.
+     * Если вывод был оплатой (аренда и т. п.), поменяйте ему категорию: тогда он считается расходом.
+     */
     private fun withdrawals(key: String, secret: String, from: Long, to: Long): List<Spend> {
         val out = mutableListOf<Spend>()
         for ((a, b) in windows(from, to)) {
@@ -200,7 +224,7 @@ object Spending {
                         time = x.optString("createTime").toLongOrNull() ?: a,
                         amount = amt, currency = coin,
                         merchant = (if (internal) "Перевод на UID " else "Вывод на ") + x.optString("toAddress").takeLast(8),
-                        kind = SpendKind.WITHDRAW, category = "Выводы и переводы",
+                        kind = SpendKind.WITHDRAW, category = TRANSFER_CAT,
                     )
                 }
                 cursor = r.optString("nextPageCursor")
