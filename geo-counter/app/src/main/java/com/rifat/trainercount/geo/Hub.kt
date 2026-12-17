@@ -15,6 +15,7 @@ import com.rifat.trainercount.logic.Period
 import com.rifat.trainercount.logic.dayOutcomes
 import com.rifat.trainercount.logic.dayText
 import com.rifat.trainercount.logic.incomeSeries
+import com.rifat.trainercount.logic.isTransfer
 import com.rifat.trainercount.logic.stops
 import org.json.JSONArray
 import org.json.JSONObject
@@ -135,10 +136,22 @@ object Hub {
             stops(d, today).forEach { put(JSONObject().put("client", it.client.name).put("lastVisit", it.lastVisit.toString()).put("sessions", it.sessions)) }
         }
         Spending.load(ctx)
-        val spends = JSONArray().apply {
-            Spending.list.value.sortedByDescending { it.time }.take(500).forEach {
+        fun spendJson(l: List<com.rifat.trainercount.logic.Spend>) = JSONArray().apply {
+            l.sortedByDescending { it.time }.take(500).forEach {
                 put(JSONObject().put("time", it.time).put("amount", it.amount).put("currency", it.currency)
                     .put("merchant", it.merchant).put("category", it.category).put("kind", it.kind.name))
+            }
+        }
+        // Выводы и переводы своих денег отдельно: это не траты.
+        val all = Spending.list.value
+        val spends = spendJson(com.rifat.trainercount.logic.realSpends(all))
+        val transfers = spendJson(all.filter { it.isTransfer })
+        val paid = JSONArray().apply {
+            income.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val from = LocalDate.parse(arr.getJSONObject(i).getString("month"))
+                    put(JSONObject().put("month", from.toString()).put("money", com.rifat.trainercount.logic.paymentsBetween(d, from, from.plusMonths(1))))
+                }
             }
         }
         return JSONObject()
@@ -150,6 +163,8 @@ object Hub {
             .put("cancelDays", cancels)
             .put("quitClients", quits)
             .put("spends", spends)
+            .put("transfers", transfers)
+            .put("paidByMonth", paid)
             .put("data", data)
     }
 

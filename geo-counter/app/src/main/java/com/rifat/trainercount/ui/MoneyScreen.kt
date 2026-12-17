@@ -67,6 +67,11 @@ import com.rifat.trainercount.logic.PeriodCancels
 import com.rifat.trainercount.logic.SPEND_CATEGORIES
 import com.rifat.trainercount.logic.Spend
 import com.rifat.trainercount.logic.SpendKind
+import com.rifat.trainercount.logic.TRANSFER_CAT
+import com.rifat.trainercount.logic.incomeByClient
+import com.rifat.trainercount.logic.isTransfer
+import com.rifat.trainercount.logic.paymentsBetween
+import com.rifat.trainercount.logic.realSpends
 import com.rifat.trainercount.logic.cancelHeavy
 import com.rifat.trainercount.logic.cancelSeries
 import com.rifat.trainercount.logic.dayOutcomes
@@ -123,7 +128,10 @@ fun MoneyScreen(data: AppData, nav: Nav) {
             runCatching { Spending.syncIfDue(ctx) }
         }
     }
-    val spends by Spending.list.collectAsStateWithLifecycle()
+    val allSpends by Spending.list.collectAsStateWithLifecycle()
+    // Выводы и переводы своих денег не траты: в расходы и остаток не входят.
+    val spends = remember(allSpends) { realSpends(allSpends) }
+    val transfers = remember(allSpends) { allSpends.filter { it.isTransfer } }
     val status by Spending.status.collectAsStateWithLifecycle()
     var busy by remember { mutableStateOf(false) }
     var step by remember { mutableStateOf(Period.MONTH) }
@@ -203,7 +211,11 @@ fun MoneyScreen(data: AppData, nav: Nav) {
             val pEnd = nextPeriod(p.from, step)
             fun inP(t: Long) = Instant.ofEpochMilli(t).atZone(zone).toLocalDate().let { it >= p.from && it < pEnd }
             val pSpends = spends.filter { inP(it.time) }
+            val pTransfers = transfers.filter { inP(it.time) }
             val out = pSpends.sumOf { it.amount }
+            val got = paymentsBetween(data, p.from, pEnd, zone)
+            val byClient = incomeByClient(data, p.from, pEnd, zone)
+            val pendingN = data.pending.count { inP(it.start) }
             item {
                 Text(periodName(p.from, step), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                 TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 4.dp)) {
@@ -215,22 +227,46 @@ fun MoneyScreen(data: AppData, nav: Nav) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("доход: " + trainings(p.sessions), fMoney(p.money), Modifier.weight(1f))
-                                StatTile("расходы", if (spends.isEmpty()) "—" else fUsd(out), Modifier.weight(1f))
+                                StatTile("за занятия: " + trainings(p.sessions), fMoney(p.money), Modifier.weight(1f))
+                                StatTile("оплаты получены", fMoney(got), Modifier.weight(1f))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StatTile("остаток", if (spends.isEmpty()) "—" else fUsd(p.money - out), Modifier.weight(1f))
+                                StatTile("расходы", if (spends.isEmpty()) "—" else fUsd(out), Modifier.weight(1f))
+                                StatTile("остаток по оплатам", if (spends.isEmpty()) "—" else fUsd(got - out), Modifier.weight(1f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatTile("остаток по занятиям", if (spends.isEmpty()) "—" else fUsd(p.money - out), Modifier.weight(1f))
                                 val exp = season.firstOrNull { it.first == p.from }?.second
                                 StatTile("ожидалось по сезону", exp?.let { fUsd(it) } ?: "—", Modifier.weight(1f))
                             }
                         }
                         Text(
-                            "Считаются только проведённые тренировки: визит по геолокации или внесённый вручную. " +
-                                "Если занятие стояло в расписании, а вас там не было, оно не считается." +
-                                if (p.burnedMoney > 0) " Из дохода ${fMoney(p.burnedMoney)} за поздние отмены со списанием." else "",
+                            "«За занятия»: проведённые тренировки (визит по геолокации или внесённый вручную) × цена клиента. " +
+                                "«Оплаты получены»: пакеты и оплаты, внесённые за этот период (вручную и из Bybit)." +
+                                (if (p.burnedMoney > 0) " Из дохода ${fMoney(p.burnedMoney)} за поздние отмены со списанием." else "") +
+                                (if (pendingN > 0) " Ещё $pendingN визитов в общих местах ждут ответа, с кем было: пока не посчитаны." else ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    if (byClient.isNotEmpty()) item {
+                        SectionTitle("По клиентам")
+                        byClient.forEach { ci ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                Text(ci.client.name + " · " + trainings(ci.sessions), modifier = Modifier.weight(1f))
+                                Text(
+                                    if (ci.price > 0) fMoney(ci.money) else "цена не указана",
+                                    color = if (ci.price > 0) MaterialTheme.colorScheme.onSurface else SPEND,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        if (byClient.any { it.price == 0 }) Text(
+                            "У клиентов с красной строкой нет цены и оплат: их занятия идут как $0. Укажите цену в карточке клиента.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                     item {
@@ -266,13 +302,17 @@ fun MoneyScreen(data: AppData, nav: Nav) {
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { addSpend = true }) { Text("+ Расход вручную") }
+                                if (com.rifat.trainercount.geo.Bybit.on(ctx)) TextButton(enabled = !busy, onClick = {
+                                    busy = true
+                                    scope.launch { withContext(Dispatchers.IO) { runCatching { Spending.reload(ctx) } }; busy = false }
+                                }) { Text(if (busy) "Загружаю…" else "Пересчитать с Bybit") }
                             }
                             Text(
                                 when {
                                     !com.rifat.trainercount.geo.Bybit.on(ctx) -> "Bybit не подключён (Настройки): пока только расходы вручную."
                                     status.isBlank() -> "Загружаю траты Bybit за последний год…"
-                                    else -> "Bybit: $status. Карта, наличные, выводы в USD/USDT/USDC и расходы вручную. " +
-                                        "Нажмите на операцию, чтобы поменять категорию (запомнится для этого продавца)."
+                                    else -> "Bybit: $status. Карта (сколько реально списано в USDT/USDC), наличные и расходы вручную. " +
+                                        "Выводы и переводы с Bybit в расходы не входят. Нажмите на операцию, чтобы поменять категорию (запомнится для этого продавца)."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -323,6 +363,24 @@ fun MoneyScreen(data: AppData, nav: Nav) {
                     } else item {
                         Text("За этот период трат нет.", style = MaterialTheme.typography.bodySmall)
                     }
+                    if (pTransfers.isNotEmpty()) {
+                        item {
+                            Text("Выводы и переводы, не в расходах: ${fUsd(pTransfers.sumOf { it.amount })}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                            Text(
+                                "Обычно это перевод своих денег. Если это была оплата (аренда и т. п.), нажмите и выберите категорию: тогда вывод войдёт в расходы.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        items(pTransfers.sortedByDescending { it.time }, key = { "tr" + it.id }) { s ->
+                            ListItem(
+                                modifier = Modifier.clickable { editCat = s },
+                                headlineContent = { Text(s.merchant) },
+                                supportingContent = { Text(fDate(s.time) + " · " + s.currency) },
+                                trailingContent = { Text(fUsd(s.amount)) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -337,7 +395,7 @@ fun MoneyScreen(data: AppData, nav: Nav) {
                 Column {
                     Text("Категория:", style = MaterialTheme.typography.bodySmall)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SPEND_CATEGORIES.forEach { c ->
+                        (if (s.kind == SpendKind.WITHDRAW) listOf(TRANSFER_CAT) + SPEND_CATEGORIES else SPEND_CATEGORIES).forEach { c ->
                             FilterChip(s.category == c, { Spending.recategorize(ctx, s, c); editCat = null }, label = { Text(c) })
                         }
                     }
